@@ -1,0 +1,72 @@
+{
+  "name": "evo-browser",
+  "productName": "Evo Browser",
+  "version": "1.0.0",
+  "description": "A Zen-inspired Chromium desktop browser with built-in adblocking, proxy/VPN controls, Chrome extension management, and GitHub auto-updates.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux"
+  },
+  "author": "Evo Browser",
+  "license": "MIT",
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.4.1",
+    "archiver": "^7.0.1",
+    "cross-fetch": "^4.0.0",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.evobrowser.app",
+    "productName": "Evo Browser",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mvx123422",
+        "repo": "evo-browser"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network"
+    }
+  }
+}

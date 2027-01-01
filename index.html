@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evo Browser</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-theme="aurora" data-workspace="personal">
+  <!-- Main Shell -->
+  <div id="app" class="evo-shell">
+    <!-- ZEN-STYLE VERTICAL SIDEBAR -->
+    <aside id="sidebar" class="evo-sidebar">
+      <!-- Brand / Drag Region -->
+      <div class="sidebar-header drag-region">
+        <div class="brand no-drag">
+          <div class="brand-logo">
+            <svg viewBox="0 0 24 24" fill="none">
+              <defs>
+                <linearGradient id="evoG" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#818cf8" />
+                  <stop offset="50%" stop-color="#22d3ee" />
+                  <stop offset="100%" stop-color="#c084fc" />
+                </linearGradient>
+              </defs>
+              <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" stroke="url(#evoG)" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M8 12.2C8 9.9 9.8 8 12 8C14.2 8 16 9.8 16 12H9.5" stroke="url(#evoG)" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="15" cy="14.8" r="1.4" fill="url(#evoG)"/>
+            </svg>
+          </div>
+          <span class="brand-name">evo</span>
+          <span id="version-badge" class="version-pill">v1.0.0</span>
+        </div>
+        <button id="compact-toggle" class="icon-btn no-drag" title="Compact Mode (Alt+C)">&#9776;</button>
+      </div>
+
+      <!-- Sidebar URL / Command Button -->
+      <button id="new-tab-btn" class="new-tab-btn">
+        <span>+</span> New Tab <kbd>Ctrl+T</kbd>
+      </button>
+
+      <!-- Essentials Grid (Pinned across workspaces) -->
+      <div class="section-label">ESSENTIALS</div>
+      <div id="essentials-grid" class="essentials-grid">
+        <button class="essential-tile" data-quick-url="https://github.com" title="GitHub">GH</button>
+        <button class="essential-tile" data-quick-url="https://www.youtube.com" title="YouTube">YT</button>
+        <button class="essential-tile" data-quick-url="https://en.wikipedia.org" title="Wikipedia">W</button>
+        <button class="essential-tile" data-quick-url="https://duckduckgo.com" title="DuckDuckGo">D</button>
+      </div>
+
+      <!-- Tabs List for Active Workspace -->
+      <div class="section-label row-between">
+        <span id="workspace-title">PERSONAL</span>
+        <span id="tab-count" class="muted">1</span>
+      </div>
+      <div id="tab-list" class="tab-list"></div>
+
+      <!-- Auto-Update Ready Banner (hidden until update downloads) -->
+      <button id="update-pill" class="update-pill hidden">
+        <span>&#8635;</span>
+        <span id="update-pill-text">Update ready</span>
+      </button>
+
+      <!-- Sidebar Footer: Workspaces Switcher + Quick Tools -->
+      <div class="sidebar-footer">
+        <div class="workspaces-row">
+          <button class="ws-btn active" data-ws="personal" title="Personal Workspace">🏠</button>
+          <button class="ws-btn" data-ws="work" title="Work Workspace">💼</button>
+          <button class="ws-btn" data-ws="dev" title="Dev Workspace">⚡</button>
+        </div>
+        <div class="footer-tools">
+          <button id="open-vpn-btn" class="tool-pill" title="Evo VPN / Proxy">
+            <span id="vpn-dot" class="status-dot"></span> VPN
+          </button>
+          <button id="open-ext-btn" class="tool-pill" title="Extensions">🧩</button>
+          <button id="open-settings-btn" class="tool-pill" title="Settings">⚙</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN AREA -->
+    <div class="evo-main">
+      <!-- TOP TOOLBAR -->
+      <header class="evo-toolbar drag-region">
+        <div class="nav-controls no-drag">
+          <button id="expand-sidebar-btn" class="icon-btn hidden" title="Show Sidebar (Alt+C)">&#9776;</button>
+          <button id="back-btn" class="icon-btn" title="Back">&#8592;</button>
+          <button id="forward-btn" class="icon-btn" title="Forward">&#8594;</button>
+          <button id="reload-btn" class="icon-btn" title="Reload">&#8635;</button>
+        </div>
+
+        <div class="omnibox no-drag">
+          <span class="sec-badge" title="Evo Shield Active">&#128737;</span>
+          <input id="omnibox-input" type="text" placeholder="Search or enter website address..." spellcheck="false" />
+          <button id="shield-toggle-btn" class="shield-chip" title="Toggle Adblocker">
+            Adblock <span id="blocked-count">0</span>
+          </button>
+        </div>
+
+        <div class="toolbar-right no-drag">
+          <button id="split-btn" class="icon-btn" title="Split View">&#9707;</button>
+          <div class="win-controls">
+            <button id="win-min" class="win-btn" title="Minimize">&#8211;</button>
+            <button id="win-max" class="win-btn" title="Maximize">&#9633;</button>
+            <button id="win-close" class="win-btn close" title="Close">&#10005;</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- VIEWPORT AREA (Live Webviews + Overlays) -->
+      <main id="viewport-area" class="viewport-area">
+        <div id="webviews-container" class="webviews-container"></div>
+
+        <!-- EXTENSIONS MANAGER OVERLAY (Matches Chrome-style Load unpacked / Pack / Update) -->
+        <section id="extensions-overlay" class="overlay hidden">
+          <div class="ext-shell">
+            <div class="ext-topbar">
+              <div class="ext-title">
+                <span class="ext-logo">🧩</span>
+                <h2>Extensions</h2>
+              </div>
+              <div class="ext-actions">
+                <button id="btn-load-unpacked" class="pill-btn primary">Load unpacked</button>
+                <button id="btn-pack-ext" class="pill-btn">Pack extension</button>
+                <button id="btn-update-ext" class="pill-btn">Update</button>
+                <button id="close-ext-overlay" class="icon-btn" title="Close">&#10005;</button>
+              </div>
+            </div>
+
+            <div class="ext-body">
+              <nav class="ext-nav">
+                <button class="ext-nav-item active" data-ext-tab="my">My extensions</button>
+                <button class="ext-nav-item" data-ext-tab="perms">Site permissions</button>
+                <button class="ext-nav-item" data-ext-tab="keys">Keyboard shortcuts</button>
+
+                <div class="ext-nav-divider"></div>
+                <div class="ext-promo">
+                  <strong>Developing extensions?</strong>
+                  <p>Load any Chrome MV3 or shared WebExtension folder directly from disk.</p>
+                  <button class="link-btn" data-ext-link="https://developer.chrome.com/docs/extensions/">Chrome Extension Docs &#8599;</button>
+                </div>
+                <div class="ext-promo">
+                  <strong>Discover extensions</strong>
+                  <button class="link-btn" data-ext-link="https://chromewebstore.google.com/">Chrome Web Store &#8599;</button>
+                  <button class="link-btn" data-ext-link="https://addons.mozilla.org/">Firefox Add-ons &#8599;</button>
+                </div>
+              </nav>
+
+              <div id="ext-content" class="ext-content"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VPN / PROXY DRAWER -->
+        <section id="vpn-overlay" class="drawer hidden">
+          <div class="drawer-header">
+            <h3>&#128274; Evo VPN &amp; Proxy</h3>
+            <button id="close-vpn-btn" class="icon-btn">&#10005;</button>
+          </div>
+          <div class="vpn-hero">
+            <div id="vpn-ring" class="vpn-ring">
+              <span id="vpn-state-label">OFF</span>
+            </div>
+            <button id="vpn-connect-btn" class="pill-btn primary full">Connect Proxy / VPN</button>
+          </div>
+          <div class="field-group">
+            <label>Proxy / WireGuard Gateway URL</label>
+            <input id="vpn-proxy-input" type="text" placeholder="e.g. socks5://127.0.0.1:1080 or http://host:port" />
+            <p class="field-hint">Routes all Evo Browser tabs through your chosen SOCKS5/HTTP proxy or local WireGuard tunnel. Leave blank for direct connection.</p>
+          </div>
+          <div class="field-group">
+            <label>Saved Gateway Presets</label>
+            <div class="preset-list">
+              <button class="preset-btn" data-proxy="">Direct (No Proxy)</button>
+              <button class="preset-btn" data-proxy="socks5://127.0.0.1:1080">Local SOCKS5 (:1080)</button>
+              <button class="preset-btn" data-proxy="http://127.0.0.1:8080">Local HTTP (:8080)</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS MODAL -->
+        <section id="settings-overlay" class="drawer hidden">
+          <div class="drawer-header">
+            <h3>&#9881; Evo Settings</h3>
+            <button id="close-settings-btn" class="icon-btn">&#10005;</button>
+          </div>
+          <div class="field-group">
+            <label>Theme</label>
+            <div class="preset-list">
+              <button class="preset-btn theme-pick" data-theme-pick="aurora">Aurora</button>
+              <button class="preset-btn theme-pick" data-theme-pick="obsidian">Obsidian</button>
+              <button class="preset-btn theme-pick" data-theme-pick="midnight">Midnight</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Default Search Engine</label>
+            <select id="search-engine-select" class="evo-select">
+              <option value="https://duckduckgo.com/?q=">DuckDuckGo</option>
+              <option value="https://www.google.com/search?q=">Google</option>
+              <option value="https://search.brave.com/search?q=">Brave Search</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Auto-Updates (GitHub Releases)</label>
+            <p id="updater-status-text" class="field-hint">Evo automatically checks for new releases on launch.</p>
+            <button id="check-update-btn" class="pill-btn full">Check for Updates</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
