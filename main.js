@@ -1,10 +1,10 @@
 const { app, BrowserWindow, ipcMain, dialog, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 const { autoUpdater } = require('electron-updater');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const fetch = require('cross-fetch');
-const archiver = require('archiver');
 
 let mainWindow = null;
 let blocker = null;
@@ -92,7 +92,6 @@ function setupPermissions() {
     const siteRule = prefs[origin]?.[permission];
     if (siteRule === 'allow') return callback(true);
     if (siteRule === 'block') return callback(false);
-    // Allow standard clipboard/fullscreen by default, deny sensitive devices unless allowed
     if (['fullscreen', 'clipboard-sanitized-write'].includes(permission)) return callback(true);
     callback(false);
   });
@@ -174,9 +173,6 @@ function createWindow() {
   });
 }
 
-// --- IPC HANDLERS ---
-
-// Window controls
 ipcMain.on('win:minimize', () => mainWindow?.minimize());
 ipcMain.on('win:maximize', () => {
   if (!mainWindow) return;
@@ -186,21 +182,16 @@ ipcMain.on('win:close', () => mainWindow?.close());
 
 ipcMain.handle('app:version', () => app.getVersion());
 
-// Adblock controls
 ipcMain.handle('adblock:get-status', () => ({ enabled: adblockEnabled, count: blockedCount }));
 ipcMain.handle('adblock:toggle', async (_e, enable) => {
   adblockEnabled = Boolean(enable);
   if (blocker) {
-    if (adblockEnabled) {
-      blocker.enableBlockingInSession(session.defaultSession);
-    } else {
-      blocker.disableBlockingInSession(session.defaultSession);
-    }
+    if (adblockEnabled) blocker.enableBlockingInSession(session.defaultSession);
+    else blocker.disableBlockingInSession(session.defaultSession);
   }
   return { enabled: adblockEnabled, count: blockedCount };
 });
 
-// VPN / Proxy controls (routes Electron defaultSession through a user-supplied HTTP/SOCKS5/WireGuard proxy)
 ipcMain.handle('vpn:set-proxy', async (_e, { enabled, proxyRules }) => {
   try {
     if (enabled && proxyRules && proxyRules.trim()) {
@@ -214,18 +205,14 @@ ipcMain.handle('vpn:set-proxy', async (_e, { enabled, proxyRules }) => {
   }
 });
 
-// Extensions: list
 ipcMain.handle('ext:list', () => readJson(EXT_STORE_PATH(), []));
 
-// Extensions: Load unpacked
 ipcMain.handle('ext:load-unpacked', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Select Unpacked Chrome/WebExtension Folder',
     properties: ['openDirectory']
   });
-  if (result.canceled || !result.filePaths.length) {
-    return { canceled: true };
-  }
+  if (result.canceled || !result.filePaths.length) return { canceled: true };
   const folderPath = result.filePaths[0];
   try {
     const manifest = readManifestFromFolder(folderPath);
@@ -253,7 +240,6 @@ ipcMain.handle('ext:load-unpacked', async () => {
   }
 });
 
-// Extensions: Toggle enable/disable
 ipcMain.handle('ext:toggle', async (_e, { id, enabled }) => {
   const list = readJson(EXT_STORE_PATH(), []);
   const item = list.find(x => x.id === id);
@@ -275,20 +261,16 @@ ipcMain.handle('ext:toggle', async (_e, { id, enabled }) => {
   }
 });
 
-// Extensions: Remove
 ipcMain.handle('ext:remove', async (_e, id) => {
   const list = readJson(EXT_STORE_PATH(), []);
   const idx = list.findIndex(x => x.id === id);
   if (idx === -1) return { ok: false, error: 'Extension not found.' };
-  try {
-    session.defaultSession.removeExtension(id);
-  } catch (e) {}
+  try { session.defaultSession.removeExtension(id); } catch (e) {}
   list.splice(idx, 1);
   writeJson(EXT_STORE_PATH(), list);
   return { ok: true, list };
 });
 
-// Extensions: Pack extension (creates a shareable .evoext.zip bundle)
 ipcMain.handle('ext:pack', async () => {
   const srcRes = await dialog.showOpenDialog(mainWindow, {
     title: 'Select Extension Folder to Pack',
@@ -313,23 +295,26 @@ ipcMain.handle('ext:pack', async () => {
   if (saveRes.canceled || !saveRes.filePath) return { canceled: true };
 
   return new Promise((resolve) => {
-    const output = fs.createWriteStream(saveRes.filePath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const outPath = saveRes.filePath;
+    const isWin = process.platform === 'win32';
+    const cmd = isWin ? 'powershell.exe' : 'zip';
+    const args = isWin
+      ? ['-NoProfile', '-Command', `Compress-Archive -Path '${folderPath.replace(/'/g, "''")}\\*' -DestinationPath '${outPath.replace(/'/g, "''")}' -Force`]
+      : ['-r', outPath, '.'];
+    const opts = isWin ? {} : { cwd: folderPath };
 
-    output.on('close', () => {
-      resolve({ ok: true, filePath: saveRes.filePath, bytes: archive.pointer(), name: manifest.name, version: manifest.version });
+    execFile(cmd, args, opts, (err) => {
+      if (err) return resolve({ ok: false, error: err.message });
+      try {
+        const size = fs.statSync(outPath).size;
+        resolve({ ok: true, filePath: outPath, bytes: size, name: manifest.name, version: manifest.version });
+      } catch (e) {
+        resolve({ ok: true, filePath: outPath, bytes: 0, name: manifest.name, version: manifest.version });
+      }
     });
-    archive.on('error', (err) => {
-      resolve({ ok: false, error: err.message });
-    });
-
-    archive.pipe(output);
-    archive.directory(folderPath, false);
-    archive.finalize();
   });
 });
 
-// Extensions: Update (reloads all enabled unpacked extensions from disk)
 ipcMain.handle('ext:update-all', async () => {
   const list = readJson(EXT_STORE_PATH(), []);
   let reloaded = 0;
@@ -357,14 +342,12 @@ ipcMain.handle('ext:update-all', async () => {
   return { ok: true, reloaded, list };
 });
 
-// Site Permissions
 ipcMain.handle('perms:get', () => readJson(PERMS_STORE_PATH(), {}));
 ipcMain.handle('perms:set', (_e, perms) => {
   writeJson(PERMS_STORE_PATH(), perms);
   return { ok: true };
 });
 
-// Auto-Updater manual trigger
 ipcMain.handle('updater:check', async () => {
   if (!app.isPackaged) {
     return { ok: false, message: 'Running in dev mode. Package with npm run build to enable GitHub auto-updates.' };
