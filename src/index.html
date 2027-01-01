@@ -1,385 +1,202 @@
-const { app, BrowserWindow, ipcMain, dialog, session, shell } = require('electron');
-const path = require('path');
-const fs = require('fs');
-const { execFile } = require('child_process');
-const { autoUpdater } = require('electron-updater');
-const { ElectronBlocker } = require('@ghostery/adblocker-electron');
-const fetch = require('cross-fetch');
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evo Browser</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-theme="aurora" data-workspace="personal">
+  <div id="app" class="evo-shell">
+    <aside id="sidebar" class="evo-sidebar">
+      <div class="sidebar-header drag-region">
+        <div class="brand no-drag">
+          <div class="brand-logo">
+            <svg viewBox="0 0 24 24" fill="none">
+              <defs>
+                <linearGradient id="evoG" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#818cf8" />
+                  <stop offset="50%" stop-color="#22d3ee" />
+                  <stop offset="100%" stop-color="#c084fc" />
+                </linearGradient>
+              </defs>
+              <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" stroke="url(#evoG)" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M8 12.2C8 9.9 9.8 8 12 8C14.2 8 16 9.8 16 12H9.5" stroke="url(#evoG)" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="15" cy="14.8" r="1.4" fill="url(#evoG)"/>
+            </svg>
+          </div>
+          <span class="brand-name">evo</span>
+          <span id="version-badge" class="version-pill">v1.0.0</span>
+        </div>
+        <button id="compact-toggle" class="icon-btn no-drag" title="Compact Mode (Alt+C)">&#9776;</button>
+      </div>
 
-let mainWindow = null;
-let blocker = null;
-let adblockEnabled = true;
-let blockedCount = 0;
+      <button id="new-tab-btn" class="new-tab-btn">
+        <span>+</span> New Tab <kbd>Ctrl+T</kbd>
+      </button>
 
-const EXT_STORE_PATH = () => path.join(app.getPath('userData'), 'evo-extensions.json');
-const PERMS_STORE_PATH = () => path.join(app.getPath('userData'), 'evo-permissions.json');
+      <div class="section-label">ESSENTIALS</div>
+      <div id="essentials-grid" class="essentials-grid">
+        <button class="essential-tile" data-quick-url="https://github.com" title="GitHub">GH</button>
+        <button class="essential-tile" data-quick-url="https://www.youtube.com" title="YouTube">YT</button>
+        <button class="essential-tile" data-quick-url="https://en.wikipedia.org" title="Wikipedia">W</button>
+        <button class="essential-tile" data-quick-url="https://duckduckgo.com" title="DuckDuckGo">D</button>
+      </div>
 
-function readJson(filePath, fallback) {
-  try {
-    if (!fs.existsSync(filePath)) return fallback;
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch (err) {
-    return fallback;
-  }
-}
+      <div class="section-label row-between">
+        <span id="workspace-title">PERSONAL</span>
+        <span id="tab-count" class="muted">1</span>
+      </div>
+      <div id="tab-list" class="tab-list"></div>
 
-function writeJson(filePath, data) {
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Failed to write JSON:', filePath, err);
-  }
-}
+      <button id="update-pill" class="update-pill hidden">
+        <span>&#8635;</span>
+        <span id="update-pill-text">Update ready</span>
+      </button>
 
-function readManifestFromFolder(folderPath) {
-  const manifestPath = path.join(folderPath, 'manifest.json');
-  if (!fs.existsSync(manifestPath)) {
-    throw new Error('No manifest.json found in the selected folder.');
-  }
-  const raw = fs.readFileSync(manifestPath, 'utf8');
-  const manifest = JSON.parse(raw);
-  if (!manifest.name || !manifest.version) {
-    throw new Error('manifest.json must include "name" and "version".');
-  }
-  return manifest;
-}
+      <div class="sidebar-footer">
+        <div class="workspaces-row">
+          <button class="ws-btn active" data-ws="personal" title="Personal Workspace">🏠</button>
+          <button class="ws-btn" data-ws="work" title="Work Workspace">💼</button>
+          <button class="ws-btn" data-ws="dev" title="Dev Workspace">⚡</button>
+        </div>
+        <div class="footer-tools">
+          <button id="open-vpn-btn" class="tool-pill" title="Evo VPN / Proxy">
+            <span id="vpn-dot" class="status-dot"></span> VPN
+          </button>
+          <button id="open-ext-btn" class="tool-pill" title="Extensions">🧩</button>
+          <button id="open-settings-btn" class="tool-pill" title="Settings">⚙</button>
+        </div>
+      </div>
+    </aside>
 
-async function initAdblocker() {
-  try {
-    blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-      path: path.join(app.getPath('userData'), 'adblocker-engine.bin'),
-      read: fs.promises.readFile,
-      write: fs.promises.writeFile
-    });
-    if (adblockEnabled) {
-      blocker.enableBlockingInSession(session.defaultSession);
-    }
-    blocker.on('request-blocked', () => {
-      blockedCount += 1;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('adblock:count', blockedCount);
-      }
-    });
-  } catch (err) {
-    console.warn('Adblocker initialization skipped/failed:', err.message);
-  }
-}
+    <div class="evo-main">
+      <header class="evo-toolbar drag-region">
+        <div class="nav-controls no-drag">
+          <button id="expand-sidebar-btn" class="icon-btn hidden" title="Show Sidebar (Alt+C)">&#9776;</button>
+          <button id="back-btn" class="icon-btn" title="Back">&#8592;</button>
+          <button id="forward-btn" class="icon-btn" title="Forward">&#8594;</button>
+          <button id="reload-btn" class="icon-btn" title="Reload">&#8635;</button>
+        </div>
 
-async function restoreSavedExtensions() {
-  const saved = readJson(EXT_STORE_PATH(), []);
-  const updated = [];
-  for (const ext of saved) {
-    if (ext.enabled && fs.existsSync(ext.path)) {
-      try {
-        const loaded = await session.defaultSession.loadExtension(ext.path, { allowFileAccess: true });
-        updated.push({ ...ext, id: loaded.id, name: loaded.name, version: loaded.version });
-      } catch (err) {
-        console.warn('Failed to reload extension:', ext.path, err.message);
-        updated.push({ ...ext, error: err.message });
-      }
-    } else {
-      updated.push(ext);
-    }
-  }
-  writeJson(EXT_STORE_PATH(), updated);
-}
+        <div class="omnibox no-drag">
+          <span class="sec-badge" title="Evo Shield Active">&#128737;</span>
+          <input id="omnibox-input" type="text" placeholder="Search or enter website address..." spellcheck="false" />
+          <button id="shield-toggle-btn" class="shield-chip" title="Toggle Adblocker">
+            Adblock <span id="blocked-count">0</span>
+          </button>
+        </div>
 
-function setupPermissions() {
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    const prefs = readJson(PERMS_STORE_PATH(), {});
-    const origin = details.requestingUrl ? new URL(details.requestingUrl).origin : 'default';
-    const siteRule = prefs[origin]?.[permission];
-    if (siteRule === 'allow') return callback(true);
-    if (siteRule === 'block') return callback(false);
-    if (['fullscreen', 'clipboard-sanitized-write'].includes(permission)) return callback(true);
-    callback(false);
-  });
-}
+        <div class="toolbar-right no-drag">
+          <button id="split-btn" class="icon-btn" title="Split View">&#9707;</button>
+          <div class="win-controls">
+            <button id="win-min" class="win-btn" title="Minimize">&#8211;</button>
+            <button id="win-max" class="win-btn" title="Maximize">&#9633;</button>
+            <button id="win-close" class="win-btn close" title="Close">&#10005;</button>
+          </div>
+        </div>
+      </header>
 
-function setupAutoUpdater() {
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+      <main id="viewport-area" class="viewport-area">
+        <div id="webviews-container" class="webviews-container"></div>
 
-  autoUpdater.on('checking-for-update', () => {
-    mainWindow?.webContents.send('updater:status', { state: 'checking', message: 'Checking for updates...' });
-  });
-  autoUpdater.on('update-available', (info) => {
-    mainWindow?.webContents.send('updater:status', {
-      state: 'available',
-      version: info.version,
-      message: `Downloading Evo v${info.version}...`
-    });
-  });
-  autoUpdater.on('update-not-available', () => {
-    mainWindow?.webContents.send('updater:status', {
-      state: 'latest',
-      version: app.getVersion(),
-      message: `You are on the latest version (v${app.getVersion()}).`
-    });
-  });
-  autoUpdater.on('download-progress', (prog) => {
-    mainWindow?.webContents.send('updater:status', {
-      state: 'downloading',
-      percent: Math.round(prog.percent || 0),
-      message: `Downloading update (${Math.round(prog.percent || 0)}%)...`
-    });
-  });
-  autoUpdater.on('update-downloaded', (info) => {
-    mainWindow?.webContents.send('updater:status', {
-      state: 'downloaded',
-      version: info.version,
-      message: `Evo v${info.version} is ready! Restart to update.`
-    });
-  });
-  autoUpdater.on('error', (err) => {
-    mainWindow?.webContents.send('updater:status', {
-      state: 'error',
-      message: err?.message || 'Update check unavailable in dev mode.'
-    });
-  });
+        <section id="extensions-overlay" class="overlay hidden">
+          <div class="ext-shell">
+            <div class="ext-topbar">
+              <div class="ext-title">
+                <span class="ext-logo">🧩</span>
+                <h2>Extensions</h2>
+              </div>
+              <div class="ext-actions">
+                <button id="btn-load-unpacked" class="pill-btn primary">Load unpacked</button>
+                <button id="btn-pack-ext" class="pill-btn">Pack extension</button>
+                <button id="btn-update-ext" class="pill-btn">Update</button>
+                <button id="close-ext-overlay" class="icon-btn" title="Close">&#10005;</button>
+              </div>
+            </div>
 
-  if (app.isPackaged) {
-    setTimeout(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-    }, 3500);
-    setInterval(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-    }, 4 * 60 * 60 * 1000);
-  }
-}
+            <div class="ext-body">
+              <nav class="ext-nav">
+                <button class="ext-nav-item active" data-ext-tab="my">My extensions</button>
+                <button class="ext-nav-item" data-ext-tab="perms">Site permissions</button>
+                <button class="ext-nav-item" data-ext-tab="keys">Keyboard shortcuts</button>
 
-function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 880,
-    minWidth: 880,
-    minHeight: 560,
-    frame: false,
-    titleBarStyle: 'hidden',
-    backgroundColor: '#0b0d14',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: true
-    }
-  });
+                <div class="ext-nav-divider"></div>
+                <div class="ext-promo">
+                  <strong>Developing extensions?</strong>
+                  <p>Load any Chrome MV3 or shared WebExtension folder directly from disk.</p>
+                  <button class="link-btn" data-ext-link="https://developer.chrome.com/docs/extensions/">Chrome Extension Docs &#8599;</button>
+                </div>
+                <div class="ext-promo">
+                  <strong>Discover extensions</strong>
+                  <button class="link-btn" data-ext-link="https://chromewebstore.google.com/">Chrome Web Store &#8599;</button>
+                  <button class="link-btn" data-ext-link="https://addons.mozilla.org/">Firefox Add-ons &#8599;</button>
+                </div>
+              </nav>
 
-  mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
+              <div id="ext-content" class="ext-content"></div>
+            </div>
+          </div>
+        </section>
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
-}
+        <section id="vpn-overlay" class="drawer hidden">
+          <div class="drawer-header">
+            <h3>&#128274; Evo VPN &amp; Proxy</h3>
+            <button id="close-vpn-btn" class="icon-btn">&#10005;</button>
+          </div>
+          <div class="vpn-hero">
+            <div id="vpn-ring" class="vpn-ring">
+              <span id="vpn-state-label">OFF</span>
+            </div>
+            <button id="vpn-connect-btn" class="pill-btn primary full">Connect Proxy / VPN</button>
+          </div>
+          <div class="field-group">
+            <label>Proxy / WireGuard Gateway URL</label>
+            <input id="vpn-proxy-input" type="text" placeholder="e.g. socks5://127.0.0.1:1080 or http://host:port" />
+            <p class="field-hint">Routes all Evo Browser tabs through your chosen SOCKS5/HTTP proxy or local WireGuard tunnel. Leave blank for direct connection.</p>
+          </div>
+          <div class="field-group">
+            <label>Saved Gateway Presets</label>
+            <div class="preset-list">
+              <button class="preset-btn" data-proxy="">Direct (No Proxy)</button>
+              <button class="preset-btn" data-proxy="socks5://127.0.0.1:1080">Local SOCKS5 (:1080)</button>
+              <button class="preset-btn" data-proxy="http://127.0.0.1:8080">Local HTTP (:8080)</button>
+            </div>
+          </div>
+        </section>
 
-ipcMain.on('win:minimize', () => mainWindow?.minimize());
-ipcMain.on('win:maximize', () => {
-  if (!mainWindow) return;
-  mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
-});
-ipcMain.on('win:close', () => mainWindow?.close());
+        <section id="settings-overlay" class="drawer hidden">
+          <div class="drawer-header">
+            <h3>&#9881; Evo Settings</h3>
+            <button id="close-settings-btn" class="icon-btn">&#10005;</button>
+          </div>
+          <div class="field-group">
+            <label>Theme</label>
+            <div class="preset-list">
+              <button class="preset-btn theme-pick" data-theme-pick="aurora">Aurora</button>
+              <button class="preset-btn theme-pick" data-theme-pick="obsidian">Obsidian</button>
+              <button class="preset-btn theme-pick" data-theme-pick="midnight">Midnight</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Default Search Engine</label>
+            <select id="search-engine-select" class="evo-select">
+              <option value="https://duckduckgo.com/?q=">DuckDuckGo</option>
+              <option value="https://www.google.com/search?q=">Google</option>
+              <option value="https://search.brave.com/search?q=">Brave Search</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Auto-Updates (GitHub Releases)</label>
+            <p id="updater-status-text" class="field-hint">Evo automatically checks for new releases on launch.</p>
+            <button id="check-update-btn" class="pill-btn full">Check for Updates</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 
-ipcMain.handle('app:version', () => app.getVersion());
-
-ipcMain.handle('adblock:get-status', () => ({ enabled: adblockEnabled, count: blockedCount }));
-ipcMain.handle('adblock:toggle', async (_e, enable) => {
-  adblockEnabled = Boolean(enable);
-  if (blocker) {
-    if (adblockEnabled) blocker.enableBlockingInSession(session.defaultSession);
-    else blocker.disableBlockingInSession(session.defaultSession);
-  }
-  return { enabled: adblockEnabled, count: blockedCount };
-});
-
-ipcMain.handle('vpn:set-proxy', async (_e, { enabled, proxyRules }) => {
-  try {
-    if (enabled && proxyRules && proxyRules.trim()) {
-      await session.defaultSession.setProxy({ proxyRules: proxyRules.trim() });
-      return { ok: true, mode: 'proxy', proxyRules: proxyRules.trim() };
-    }
-    await session.defaultSession.setProxy({ mode: 'direct' });
-    return { ok: true, mode: 'direct', proxyRules: '' };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('ext:list', () => readJson(EXT_STORE_PATH(), []));
-
-ipcMain.handle('ext:load-unpacked', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Select Unpacked Chrome/WebExtension Folder',
-    properties: ['openDirectory']
-  });
-  if (result.canceled || !result.filePaths.length) return { canceled: true };
-  const folderPath = result.filePaths[0];
-  try {
-    const manifest = readManifestFromFolder(folderPath);
-    const loaded = await session.defaultSession.loadExtension(folderPath, { allowFileAccess: true });
-    const list = readJson(EXT_STORE_PATH(), []);
-    const existingIdx = list.findIndex(x => x.path === folderPath || x.id === loaded.id);
-    const entry = {
-      id: loaded.id,
-      name: manifest.name,
-      version: manifest.version,
-      description: manifest.description || '',
-      manifestVersion: manifest.manifest_version || 3,
-      permissions: manifest.permissions || [],
-      browserCompat: manifest.browser_specific_settings?.gecko ? 'Chrome & Firefox' : 'Chromium MV' + (manifest.manifest_version || 3),
-      path: folderPath,
-      enabled: true,
-      updatedAt: Date.now()
-    };
-    if (existingIdx >= 0) list[existingIdx] = entry;
-    else list.push(entry);
-    writeJson(EXT_STORE_PATH(), list);
-    return { ok: true, extension: entry, list };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('ext:toggle', async (_e, { id, enabled }) => {
-  const list = readJson(EXT_STORE_PATH(), []);
-  const item = list.find(x => x.id === id);
-  if (!item) return { ok: false, error: 'Extension not found.' };
-
-  try {
-    if (enabled) {
-      const loaded = await session.defaultSession.loadExtension(item.path, { allowFileAccess: true });
-      item.id = loaded.id;
-      item.enabled = true;
-    } else {
-      session.defaultSession.removeExtension(item.id);
-      item.enabled = false;
-    }
-    writeJson(EXT_STORE_PATH(), list);
-    return { ok: true, list };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('ext:remove', async (_e, id) => {
-  const list = readJson(EXT_STORE_PATH(), []);
-  const idx = list.findIndex(x => x.id === id);
-  if (idx === -1) return { ok: false, error: 'Extension not found.' };
-  try { session.defaultSession.removeExtension(id); } catch (e) {}
-  list.splice(idx, 1);
-  writeJson(EXT_STORE_PATH(), list);
-  return { ok: true, list };
-});
-
-ipcMain.handle('ext:pack', async () => {
-  const srcRes = await dialog.showOpenDialog(mainWindow, {
-    title: 'Select Extension Folder to Pack',
-    properties: ['openDirectory']
-  });
-  if (srcRes.canceled || !srcRes.filePaths.length) return { canceled: true };
-  const folderPath = srcRes.filePaths[0];
-
-  let manifest;
-  try {
-    manifest = readManifestFromFolder(folderPath);
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-
-  const safeName = manifest.name.toLowerCase().replace(/[^a-z0-9-_]+/g, '-');
-  const saveRes = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save Packed Extension',
-    defaultPath: `${safeName}-v${manifest.version}.evoext.zip`,
-    filters: [{ name: 'Evo Extension Archive', extensions: ['zip', 'evoext'] }]
-  });
-  if (saveRes.canceled || !saveRes.filePath) return { canceled: true };
-
-  return new Promise((resolve) => {
-    const outPath = saveRes.filePath;
-    const isWin = process.platform === 'win32';
-    const cmd = isWin ? 'powershell.exe' : 'zip';
-    const args = isWin
-      ? ['-NoProfile', '-Command', `Compress-Archive -Path '${folderPath.replace(/'/g, "''")}\\*' -DestinationPath '${outPath.replace(/'/g, "''")}' -Force`]
-      : ['-r', outPath, '.'];
-    const opts = isWin ? {} : { cwd: folderPath };
-
-    execFile(cmd, args, opts, (err) => {
-      if (err) return resolve({ ok: false, error: err.message });
-      try {
-        const size = fs.statSync(outPath).size;
-        resolve({ ok: true, filePath: outPath, bytes: size, name: manifest.name, version: manifest.version });
-      } catch (e) {
-        resolve({ ok: true, filePath: outPath, bytes: 0, name: manifest.name, version: manifest.version });
-      }
-    });
-  });
-});
-
-ipcMain.handle('ext:update-all', async () => {
-  const list = readJson(EXT_STORE_PATH(), []);
-  let reloaded = 0;
-  for (const item of list) {
-    if (fs.existsSync(item.path)) {
-      try {
-        const manifest = readManifestFromFolder(item.path);
-        item.name = manifest.name;
-        item.version = manifest.version;
-        item.description = manifest.description || '';
-        item.permissions = manifest.permissions || [];
-        item.updatedAt = Date.now();
-        if (item.enabled) {
-          try { session.defaultSession.removeExtension(item.id); } catch (e) {}
-          const loaded = await session.defaultSession.loadExtension(item.path, { allowFileAccess: true });
-          item.id = loaded.id;
-        }
-        reloaded += 1;
-      } catch (err) {
-        item.error = err.message;
-      }
-    }
-  }
-  writeJson(EXT_STORE_PATH(), list);
-  return { ok: true, reloaded, list };
-});
-
-ipcMain.handle('perms:get', () => readJson(PERMS_STORE_PATH(), {}));
-ipcMain.handle('perms:set', (_e, perms) => {
-  writeJson(PERMS_STORE_PATH(), perms);
-  return { ok: true };
-});
-
-ipcMain.handle('updater:check', async () => {
-  if (!app.isPackaged) {
-    return { ok: false, message: 'Running in dev mode. Package with npm run build to enable GitHub auto-updates.' };
-  }
-  try {
-    const res = await autoUpdater.checkForUpdates();
-    return { ok: true, version: res?.updateInfo?.version || app.getVersion() };
-  } catch (err) {
-    return { ok: false, message: err.message };
-  }
-});
-
-ipcMain.on('updater:install', () => {
-  autoUpdater.quitAndInstall();
-});
-
-ipcMain.on('shell:open-external', (_e, url) => {
-  if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-});
-
-app.whenReady().then(async () => {
-  setupPermissions();
-  await initAdblocker();
-  await restoreSavedExtensions();
-  createWindow();
-  setupAutoUpdater();
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+  <div id="toast-stack" class="toast-stack"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
